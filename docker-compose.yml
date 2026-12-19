@@ -1,0 +1,49 @@
+name: practicum-taski
+volumes:
+  pg_data16:
+  static:
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
+    volumes:
+      - pg_data16:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  backend:
+    build: ./backend
+    env_file: .env
+    environment:
+      DB_HOST: db
+      STATIC_ROOT: /backend_static/static_backend
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - static:/backend_static
+    command: >-
+      sh -c 'python manage.py migrate --noinput &&
+      python manage.py collectstatic --noinput &&
+      exec gunicorn --bind 0.0.0.0:8000 backend.wsgi:application'
+  frontend:
+    build: ./frontend
+    command: cp -r /usr/share/nginx/html/. /frontend_static/
+    volumes:
+      - static:/frontend_static
+  gateway:
+    build: ./gateway
+    ports:
+      - "127.0.0.1:8000:80"
+    volumes:
+      - static:/staticfiles:ro
+    depends_on:
+      frontend:
+        condition: service_completed_successfully
+      backend:
+        condition: service_started
